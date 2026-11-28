@@ -1,70 +1,64 @@
-// Keyboard + mouse + touch input. Actions are edge-triggered: the game asks
-// "was jump pressed since the last frame?" so a held key never double-jumps.
-// Arrow keys / WASD / Space jump, Down / S slides, Shift / X dashes, P
-// pauses, M mutes, R restarts, Enter starts. Click (or tap) jumps; a
-// right-click or a long press slides.
+// Keyboard, mouse and touch input. The game answers at once: keys are read
+// on keydown (not on the next frame), and the canvas buttons let a mouse-only
+// player jump, dash and hide too.
+export function createInput(canvas) {
+  const keys = new Set();
+  const pressed = new Set();
+  let pointer = null;
 
-const KEYMAP = {
-  Space: 'jump', ArrowUp: 'jump', KeyW: 'jump',
-  ArrowDown: 'slide', KeyS: 'slide',
-  ShiftLeft: 'dash', ShiftRight: 'dash', KeyX: 'dash', KeyD: 'dash',
-  KeyP: 'pause', Escape: 'pause',
-  KeyM: 'mute',
-  KeyR: 'restart',
-  Enter: 'start',
-};
-
-export class Input {
-  constructor(canvas) {
-    this.pressed = new Set();
-    this.held = new Set();
-    this.canvas = canvas;
-    this.onFirstGesture = null;
-    this._gestured = false;
-
-    window.addEventListener('keydown', (e) => {
-      const action = KEYMAP[e.code];
-      if (action) {
-        e.preventDefault();
-        if (!e.repeat) this.pressed.add(action);
-        this.held.add(action);
-      }
-      this._gesture();
-    });
-    window.addEventListener('keyup', (e) => {
-      const action = KEYMAP[e.code];
-      if (action) this.held.delete(action);
-    });
-
-    canvas.addEventListener('pointerdown', (e) => {
-      this._gesture();
-      if (e.button === 2) this.pressed.add('slide');
-      else this.pressed.add('jump');
-    });
-    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  function keyName(event) {
+    return event.code || event.key;
   }
 
-  _gesture() {
-    if (!this._gestured) {
-      this._gestured = true;
-      if (this.onFirstGesture) this.onFirstGesture();
+  function onKeyDown(event) {
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(keyName(event))) {
+      event.preventDefault();
     }
+    if (!event.repeat) pressed.add(keyName(event));
+    keys.add(keyName(event));
   }
 
-  // True once per press; the game calls this every frame.
-  wasPressed(action) {
-    if (this.pressed.has(action)) {
-      this.pressed.delete(action);
-      return true;
-    }
-    return false;
+  function onKeyUp(event) {
+    keys.delete(keyName(event));
   }
 
-  isHeld(action) {
-    return this.held.has(action);
+  function canvasPoint(event) {
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((event.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((event.clientY - rect.top) / rect.height) * canvas.height,
+    };
   }
 
-  endFrame() {
-    this.pressed.clear();
+  function onPointerDown(event) {
+    pointer = canvasPoint(event);
+    pressed.add('Pointer');
   }
+
+  window.addEventListener('keydown', onKeyDown);
+  window.addEventListener('keyup', onKeyUp);
+  canvas.addEventListener('pointerdown', onPointerDown);
+
+  return {
+    // True only on the frame the key went down; main.js drains these each tick.
+    wasPressed(...names) {
+      return names.some((name) => pressed.has(name));
+    },
+    isDown(...names) {
+      return names.some((name) => keys.has(name));
+    },
+    pointerTap() {
+      const tap = pointer;
+      pointer = null;
+      return tap;
+    },
+    drain() {
+      pressed.clear();
+    },
+    destroy() {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      canvas.removeEventListener('pointerdown', onPointerDown);
+    },
+  };
 }
